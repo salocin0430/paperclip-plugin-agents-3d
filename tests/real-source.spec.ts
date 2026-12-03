@@ -97,30 +97,61 @@ describe("diffSnapshots", () => {
   });
 });
 
-describe("ops (conversation)", () => {
-  it("posts a comment to the issue as the viewer, with JSON and a client request id", async () => {
+describe("ops (Paperclip API as the viewer)", () => {
+  function stub(handler: (url: string, init?: RequestInit) => Response) {
     const calls: Call[] = [];
-    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const prev = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       calls.push({ url: String(input), init });
-      if (String(input).endsWith("/issues/EX-1")) return new Response(JSON.stringify({ id: "i1" }));
-      return new Response(JSON.stringify({ id: "c1", body: "hi", authorType: "user", createdAt: "now" }), { status: 201 });
+      return handler(String(input), init);
     }) as typeof fetch;
-    const ops = createRealOps("/api", fetchImpl);
-    const c = await ops.addComment("EX-1", "hi");
-    expect(c).toMatchObject({ id: "c1", body: "hi", authorType: "user" });
-    const post = calls.find((x) => x.init?.method === "POST")!;
-    expect(post.url).toBe("/api/issues/i1/comments");
-    expect(post.init?.credentials).toBe("same-origin");
-    const body = JSON.parse(String(post.init?.body)) as { body: string; clientRequestId: string };
-    expect(body.body).toBe("hi");
-    expect(body.clientRequestId).toMatch(/^a3d-/);
+    return { calls, restore: () => (globalThis.fetch = prev) };
+  }
+
+  it("posts a comment to the issue as the viewer, with JSON and the client request id", async () => {
+    const f = stub(() => new Response(JSON.stringify({ id: "c1", body: "hi", authorType: "user", createdAt: "now" }), { status: 201 }));
+    try {
+      const c = await createRealOps().addComment("i1", "hi", "a3d-x1");
+      expect(c).toMatchObject({ id: "c1", body: "hi", authorType: "user" });
+      const post = f.calls.find((x) => x.init?.method === "POST")!;
+      expect(post.url).toBe("/api/issues/i1/comments");
+      expect(post.init?.credentials).toBe("same-origin");
+      expect(JSON.parse(String(post.init?.body))).toEqual({ body: "hi", clientRequestId: "a3d-x1" });
+    } finally {
+      f.restore();
+    }
+  });
+
+  it("answers a pending question through the interactions endpoint", async () => {
+    const f = stub(() => new Response(JSON.stringify({ id: "q1", issueId: "i1", kind: "ask_user_questions", status: "answered" })));
+    try {
+      const r = await createRealOps().respondInteraction("i1", "q1", [{ questionId: "a", optionIds: ["o2"] }]);
+      expect(r.status).toBe("answered");
+      expect(f.calls[0]!.url).toBe("/api/issues/i1/interactions/q1/respond");
+      expect(JSON.parse(String(f.calls[0]!.init?.body))).toEqual({ answers: [{ questionId: "a", optionIds: ["o2"] }] });
+    } finally {
+      f.restore();
+    }
+  });
+
+  it("changes a model with a merge patch, never a full adapter config", async () => {
+    const f = stub(() => new Response(JSON.stringify({ id: "a1", adapterConfig: { model: "m-2" } })));
+    try {
+      await createRealOps().setAgentModel("a1", "m-2");
+      expect(f.calls[0]!.init?.method).toBe("PATCH");
+      expect(JSON.parse(String(f.calls[0]!.init?.body))).toEqual({ adapterConfig: { model: "m-2" } });
+      await expect(createRealOps().setAgentModel("a1", "bad id; rm")).rejects.toBeTruthy();
+    } finally {
+      f.restore();
+    }
   });
 
   it("reports the server's refusal instead of pretending it worked", async () => {
-    const fetchImpl = (async (input: RequestInfo | URL) =>
-      String(input).endsWith("/issues/EX-1")
-        ? new Response(JSON.stringify({ id: "i1" }))
-        : new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 })) as typeof fetch;
-    await expect(createRealOps("/api", fetchImpl).addComment("EX-1", "hi")).rejects.toMatchObject({ status: 403, message: "Forbidden" });
+    const f = stub(() => new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }));
+    try {
+      await expect(createRealOps().addComment("i1", "hi", "x")).rejects.toMatchObject({ status: 403, message: "Forbidden" });
+    } finally {
+      f.restore();
+    }
   });
 });

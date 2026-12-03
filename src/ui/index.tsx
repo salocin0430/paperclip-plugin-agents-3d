@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Compone
 import {
   MarkdownBlock,
   useHostNavigation,
+  usePluginData,
   type PluginPageProps,
   type PluginSidebarProps,
   type PluginWidgetProps,
@@ -78,6 +79,7 @@ interface AppModule {
       navigate?: (path: string) => void;
       Markdown?: ComponentType<{ content: string; className?: string }>;
       canWrite?: boolean;
+      servicesBase?: string | null;
     };
     onNavigateCompany?: (c: { id: string; key: string }) => boolean;
   }>;
@@ -119,6 +121,9 @@ function useFillHeight(ref: React.RefObject<HTMLDivElement | null>) {
 export function Agents3DPage({ context }: PluginPageProps) {
   const nav = useHostNavigation();
   const root = useRef<HTMLDivElement>(null);
+  // Operator config (instance config `servicesBaseUrl`): enables the optional companion services.
+  const services = usePluginData<{ servicesBaseUrl?: string | null }>("services", {});
+  const servicesBase = typeof services.data?.servicesBaseUrl === "string" ? services.data.servicesBaseUrl : null;
   const [mod, setMod] = useState<AppModule | null>(null);
   const [failed, setFailed] = useState(false);
   useFillHeight(root);
@@ -144,10 +149,11 @@ export function Agents3DPage({ context }: PluginPageProps) {
             navigate: (path) => nav.navigate(path),
             Markdown: MarkdownBlock as ComponentType<{ content: string; className?: string }>,
             canWrite: true,
+            servicesBase,
           }}
           onNavigateCompany={(c) => {
             if (c.id === context.companyId) return false;
-            // The host prefixes the current company to every plugin path (/LAO/INK/...), so switching
+            // The host prefixes the current company to every plugin path (/ACME/NPL/...), so switching
             // company is a full navigation: the host then selects the new company from the URL.
             window.location.assign(`${window.location.origin}/${encodeURIComponent(c.key)}/${PAGE_ROUTE}`);
             return true;

@@ -97,3 +97,13 @@ export function roleLook(role: string): RoleLook {
 }
 
 export const ALL_ROLE_LOOKS: RoleLook[] = [...ROLE_LOOKS, DEFAULT_LOOK];
+/** Spanish stage names used by the operations panels and the (Spanish) voice assistant. */
+export const STAGE_LABEL: Record<Stage, string> = {
+  backlog: 'Backlog',
+  todo: 'Por hacer',
+  in_progress: 'En curso',
+  in_review: 'En revisión',
+  blocked: 'Bloqueado',
+  done: 'Hecho',
+  cancelled: 'Cancelado',
+};

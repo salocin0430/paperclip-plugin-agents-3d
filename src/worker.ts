@@ -10,8 +10,35 @@ import { definePlugin, runWorker } from "@paperclipai/plugin-sdk";
  * service) can register data handlers here with `ctx.data.register(...)`. Always use the
  * host-authorized `companyId` the bridge injects, never a value taken from the UI params.
  */
+/** Only an absolute http(s) origin (optionally with a path) is accepted; anything else disables the services. */
+export function normalizeServicesUrl(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const s = v.trim().replace(/\/+$/, "");
+  if (!s) return null;
+  try {
+    const u = new URL(s);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    if (u.username || u.password || u.search || u.hash) return null;
+    return s;
+  } catch {
+    return null;
+  }
+}
+
 const plugin = definePlugin({
   async setup(ctx) {
+    // The only data the UI asks the worker for: where the optional companion services live (operator
+    // config, per company). No Paperclip data is read here; it is the host-authorized companyId.
+    ctx.data.register("services", async (params) => {
+      const companyId = typeof params.companyId === "string" ? params.companyId : undefined;
+      let cfg: Record<string, unknown> = {};
+      try {
+        cfg = (await ctx.config.get(companyId)) ?? {};
+      } catch {
+        cfg = {};
+      }
+      return { servicesBaseUrl: normalizeServicesUrl(cfg.servicesBaseUrl) };
+    });
     ctx.logger.info("agents-3d ready (UI-only plugin; no data capabilities requested)");
   },
 

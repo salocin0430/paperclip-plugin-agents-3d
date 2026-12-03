@@ -1,9 +1,12 @@
 // Everything drawn over the canvas: top bar, project list, activity ticker and the side panel
 // (ticket journey + conversation, agent and recent work, project). All strings go through i18n.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { closeDocs, docsEnabled, openDocs, slug as docSlug, useDocs } from '../docs/state';
+import ModelChip, { currentModel } from '../ops/ModelChip';
+import { modelLabel } from '../ops/models';
+import { canWrite, setOpsCompany, useOps } from '../ops/state';
 import { host } from '../host';
 import { LOCALES, setLocale, stageLabel, t, useLocale, type Locale } from '../i18n';
-import type { OpsComment, OpsRun, OpsWorkItem } from '../ops/api';
 import { useTime, type TimeMode, type TimeSpeed } from '../scene/daynight';
 import { toggleFamilyGroup, useFamilyUi } from '../scene/family';
 import { ALL_ROLE_LOOKS, STAGE_COLOR, companyColor, roleLook } from '../scene/palette';
@@ -12,7 +15,26 @@ import { useStore, type CompanyData } from '../state/store';
 import TicketTree, { useLookup } from '../tree/Tree';
 import { buildForest, completeFamily, flatOf, rootKeyOf, summaryText, useTreeExtra } from '../tree/model';
 import type { Agent, FamilyNode, Hop, Stage, Ticket } from '../types';
-import { clockTime, flags, timeAgo } from '../util/env';
+import { clockTime, flags, params, servicesEnabled, timeAgo } from '../util/env';
+
+// Chat, runs, actions, inbox and every write live in their own chunk: the 3D view never waits for them.
+const OpsView = lazy(() => import('../ops/Panels'));
+const LoginHintLazy = lazy(() => import('../ops/Panels').then((m) => ({ default: m.LoginHint })));
+const opsFallback = <div className="muted">{'…'}</div>;
+// Optional companion services (documents, workspace, deliverables, CAD viewers, voice): lazy chunks.
+const voiceModule = () => import('../voice/Voice');
+const VoicePanel = lazy(voiceModule);
+const DocsPanel = lazy(() => import('../docs/Panel'));
+const DocViewer = lazy(() => import('../docs/Viewer'));
+const TicketDocs = lazy(() => import('../docs/TicketDocs'));
+
+function LoginHint({ what }: { what: string }) {
+  return (
+    <Suspense fallback={opsFallback}>
+      <LoginHintLazy what={what} />
+    </Suspense>
+  );
+}
 
 const STAGES: Stage[] = ['backlog', 'todo', 'in_progress', 'in_review', 'blocked', 'done', 'cancelled'];
 
@@ -352,6 +374,12 @@ function TopBar() {
   const companyId = useStore((s) => s.companyId);
   const sourceKind = useStore((s) => s.sourceKind);
   const legendOpen = useStore((s) => s.legendOpen);
+  const docsOpen = useDocs((s) => !!s.panel);
+  const badges = useOps((s) => s.badges);
+  const write = useOps(canWrite);
+  const overlay = useOps((s) => s.overlay);
+  // The badge counts exactly what the inbox lists: questions, approvals, tickets assigned to you.
+  const waiting = useOps((s) => s.pending.length + s.mine) + (badges?.approvals ?? 0);
   const st = useStore.getState();
   const status =
     sourceKind === 'demo'
@@ -373,6 +401,25 @@ function TopBar() {
             <i />
             <span className="t">{status.text}</span>
           </span>
+        )}
+        {companyId && (
+          <button type="button" className={`btn inbox-btn${overlay?.kind === 'inbox' ? ' on' : ''}`} onClick={() => useOps.getState().open(overlay?.kind === 'inbox' ? null : { kind: 'inbox' })} aria-label={`${t('ops.waiting')}: ${waiting}`} title={t('ops.waiting')}>
+            <span className="ico">✉</span>
+            <span className="t">{t('ops.waiting')}</span>
+            {waiting > 0 && <b className="badge">{waiting}</b>}
+          </button>
+        )}
+        {companyId && docsEnabled() && (
+          <button type="button" className={`btn docs-btn${docsOpen ? ' on' : ''}`} onClick={() => (docsOpen ? closeDocs() : openDocs({ companyId, projectId: useStore.getState().projectId }))} title={t('ops.companyDocs')} aria-label={t('ops.docs')}>
+            <span className="ico">🗂</span>
+            <span className="t">{t('ops.docs')}</span>
+          </button>
+        )}
+        {companyId && write && (
+          <button type="button" className="btn new-btn" onClick={() => useOps.getState().open({ kind: 'new' })} title={t('ops.newTask')} aria-label={t('ops.newTask')}>
+            <span className="ico">＋</span>
+            <span className="t">{t('ops.newTask')}</span>
+          </button>
         )}
         <button type="button" className={`btn${legendOpen ? ' on' : ''}`} onClick={() => st.toggleLegend()} aria-expanded={legendOpen}>
           {t('legend.button')}
@@ -616,7 +663,7 @@ function FamilyTree({ family, current, agents }: { family: FamilyNode[]; current
 }
 
 /** Ancestors as a breadcrumb (tap to go up) and the subtasks of the open ticket as a compact tree. */
-function Family({ data, ticketKey }: { data: CompanyData; ticketKey: string }) {
+function Family({ data, ticketKey, canCreate }: { data: CompanyData; ticketKey: string; canCreate: boolean }) {
   const lookup = useLookup(data);
   const journey = useStore((s) => s.journey);
   const version = useTreeExtra((s) => s.version);
@@ -662,7 +709,8 @@ function Family({ data, ticketKey }: { data: CompanyData; ticketKey: string }) {
     };
     return find(buildForest([me, ...kids], lookup))?.sum;
   }, [me, kids, lookup, ticketKey]);
-  if (!chain.length && !kids.length) return null;
+  const write = useOps(canWrite) && canCreate;
+  if (!chain.length && !kids.length && !write) return null;
   const st = useStore.getState();
   return (
     <div className="fam">
@@ -678,13 +726,22 @@ function Family({ data, ticketKey }: { data: CompanyData; ticketKey: string }) {
           <span className="fam-here">↳ {t('family.subtask')}</span>
         </nav>
       )}
-      {kids.length > 0 && (
+      {(kids.length > 0 || write) && (
         <div className="fam-kids">
-          <button type="button" className="fam-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-            {open ? '▾' : '▸'} {t('family.subtasks', { n: kids.length })}
-            {own ? <em> · {summaryText(own)}</em> : null}
-          </button>
-          {open && (
+          <div className="fam-bar">
+            {kids.length > 0 ? (
+              <button type="button" className="fam-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+                {open ? '▾' : '▸'} {t('family.subtasks', { n: kids.length })}
+                {own ? <em> · {summaryText(own)}</em> : null}
+              </button>
+            ) : <span className="muted">★</span>}
+            {write && (
+              <button type="button" className="link" onClick={() => useOps.getState().open({ kind: 'new', parentKey: ticketKey, projectId: data.ticketByKey.get(ticketKey)?.projectId, agentId: data.ticketByKey.get(ticketKey)?.assigneeAgentId })}>
+                + {t('ops.newTask')}
+              </button>
+            )}
+          </div>
+          {open && kids.length > 0 && (
             <div className="fam-tree">
               <TicketTree data={data} items={kids} viewId="subtasks" under={ticketKey} />
             </div>
@@ -695,169 +752,74 @@ function Family({ data, ticketKey }: { data: CompanyData; ticketKey: string }) {
   );
 }
 
-function CommentBody({ body }: { body: string }) {
-  const Md = host.Markdown;
-  if (Md) return <Md content={body} className="md" />;
-  return <p className="plain">{body}</p>;
-}
-
-/** The ticket's conversation, newest at the bottom, with a reply box when the viewer may write. */
-function Conversation({ data, ticketKey }: { data: CompanyData; ticketKey: string }) {
-  const [list, setList] = useState<OpsComment[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [draft, setDraft] = useState('');
-  const [sending, setSending] = useState(false);
-  const end = useRef<HTMLDivElement>(null);
-  const ops = host.ops;
-
-  useEffect(() => {
-    if (!ops) return;
-    let alive = true;
-    const load = () =>
-      ops
-        .comments(ticketKey)
-        .then((c) => {
-          if (alive) {
-            setList(c);
-            setError(null);
-          }
-        })
-        .catch((e: unknown) => alive && setError(e instanceof Error && /40[13]/.test(e.message) ? t('chat.noAccess') : t('chat.loadError')));
-    void load();
-    const id = setInterval(() => {
-      if (!document.hidden) void load();
-    }, 8000);
-    return () => {
-      alive = false;
-      clearInterval(id);
-    };
-  }, [ops, ticketKey]);
-
-  useEffect(() => {
-    end.current?.scrollIntoView?.({ block: 'end' });
-  }, [list?.length]);
-
-  if (!ops) return <div className="muted">{t('chat.unavailable')}</div>;
-
-  const send = async () => {
-    const body = draft.trim();
-    if (!body || sending) return;
-    setSending(true);
-    setError(null);
-    try {
-      const c = await ops.addComment(ticketKey, body);
-      setList((l) => [...(l ?? []), c]);
-      setDraft('');
-    } catch (e) {
-      setError(e instanceof Error && e.message && e.message !== 'network' ? t('chat.sendErrorDetail', { detail: e.message }) : t('chat.sendError'));
-    } finally {
-      setSending(false);
-    }
-  };
-
-  return (
-    <div className="chat">
-      {list === null && !error && <div className="muted">{t('common.loading')}</div>}
-      {list && list.length === 0 && <div className="muted">{t('chat.empty')}</div>}
-      <ul className="msgs">
-        {(list ?? []).map((c) => {
-          const agent = c.authorAgentId ? data.agentById.get(c.authorAgentId) : undefined;
-          const name = agent?.name ?? (c.authorType === 'agent' ? t('family.otherAgent') : c.authorType === 'system' ? t('chat.system') : t('chat.board'));
-          const color = agent ? roleLook(`${agent.role} ${agent.name}`).vest : c.authorType === 'user' ? '#3b82f6' : '#9aa3ad';
-          return (
-            <li key={c.id} className={`msg ${c.authorType}`}>
-              <div className="m-head">
-                <i style={{ background: color }} />
-                {agent ? (
-                  <button type="button" className="who" onClick={() => useStore.getState().selectAgent(agent.id)}>
-                    {name}
-                  </button>
-                ) : (
-                  <b>{name}</b>
-                )}
-                <time title={c.createdAt}>{timeAgo(c.createdAt)}</time>
-              </div>
-              <CommentBody body={c.body} />
-            </li>
-          );
-        })}
-      </ul>
-      <div ref={end} />
-      {error && (
-        <div className="err" role="alert">
-          {error}
-        </div>
-      )}
-      {host.canWrite && (
-        <form
-          className="composer"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void send();
-          }}
-        >
-          <textarea
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder={t('chat.placeholder')}
-            aria-label={t('chat.placeholder')}
-            rows={3}
-            maxLength={20000}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                e.preventDefault();
-                void send();
-              }
-            }}
-          />
-          <div className="c-row">
-            <span className="muted small">{t('chat.hint')}</span>
-            <button type="submit" className="btn-primary" disabled={!draft.trim() || sending}>
-              {sending ? t('chat.sending') : t('chat.send')}
-            </button>
-          </div>
-        </form>
-      )}
-    </div>
-  );
-}
+type TabId = 'chat' | 'journey' | 'runs' | 'actions' | 'docs';
 
 function TicketPanel({ data }: { data: CompanyData }) {
   const ticketKey = useStore((s) => s.ticketKey)!;
   const journey = useStore((s) => s.journey);
   const journeyState = useStore((s) => s.journeyState);
-  const [tab, setTab] = useState<'journey' | 'chat'>('journey');
+  const auth = useOps((s) => s.auth);
+  const [tabChoice, setTab] = useState<TabId | null>(null);
   const st = useStore.getState();
   const tk: Ticket | undefined = data.ticketByKey.get(ticketKey) ?? (journey?.ticket.key === ticketKey ? journey.ticket : undefined);
   const project = tk ? data.projects.find((p) => p.id === tk.projectId) : undefined;
   const assignee = tk?.assigneeAgentId ? data.agentById.get(tk.assigneeAgentId) : undefined;
   const family = journey?.ticket.key === ticketKey ? (journey.family ?? []) : [];
   const inScene = !!tk && data.ticketById.has(tk.id);
+  // Signed in: open on the conversation, like a chat. Otherwise the read-only journey.
+  const tab: TabId = tabChoice ?? (auth === 'in' ? 'chat' : 'journey');
+  const signedIn = auth === 'in' && !!tk;
+  const tabs: TabId[] = ['chat', 'journey', 'runs', 'actions', 'docs'];
   return (
     <>
+      {/* Header and tabs never scroll away; only the body below them does. */}
       <div className="t-top">
-        <div className="p-title">
-          <span className="key">{ticketKey}</span>
-          {tk && <StageChip stage={tk.stage} />}
-          <button type="button" className="x" onClick={() => st.clearSelection()} aria-label={t('common.close')}>
-            ×
-          </button>
-        </div>
-        {tk ? <h3>{tk.title}</h3> : journeyState === 'error' ? <h3 className="muted">{t('ticket.notFound')}</h3> : <h3 className="muted">{t('common.loading')}</h3>}
+        {signedIn ? (
+          <Suspense fallback={<div className="p-title"><span className="key">{ticketKey}</span></div>}>
+            <OpsView view="head" data={data} issueId={tk.id} ticketKey={ticketKey} onTab={(x) => setTab(x as TabId)} onClose={() => st.clearSelection()} key={tk.id} />
+          </Suspense>
+        ) : (
+          <>
+            <div className="p-title">
+              <span className="key">{ticketKey}</span>
+              {tk && <StageChip stage={tk.stage} />}
+              <button type="button" className="x" onClick={() => st.clearSelection()} aria-label={t('common.close')}>
+                ×
+              </button>
+            </div>
+            {tk ? <h3>{tk.title}</h3> : journeyState === 'error' ? <h3 className="muted">{t('ticket.notFound')}</h3> : <h3 className="muted">{t('common.loading')}</h3>}
+          </>
+        )}
         <HostLink path={`/issues/${ticketKey}`}>{t('common.openInPaperclip')} ↗</HostLink>
-        <Family data={data} ticketKey={ticketKey} />
+        <Family data={data} ticketKey={ticketKey} canCreate={signedIn} />
         <div className="tabs" role="tablist">
-          {(['journey', 'chat'] as const).map((id) => (
+          {tabs.map((id) => (
             <button type="button" key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'cur' : ''} onClick={() => setTab(id)}>
               {t(`ticket.tab.${id}`)}
             </button>
           ))}
         </div>
       </div>
-      <div className={`t-body tb-${tab}`}>
-        {tab === 'chat' ? (
-          <Conversation data={data} ticketKey={ticketKey} key={ticketKey} />
-        ) : (
+      <div className={`t-body tb-${tab}${signedIn && tab === 'chat' ? ' is-chat' : ''}`}>
+        {tab !== 'journey' &&
+          (!tk ? (
+            <div className="muted">{t('common.loading')}</div>
+          ) : auth !== 'in' ? (
+            <LoginHint what={tab === 'chat' ? 'leer y escribir en la conversación' : tab === 'runs' ? 'ver las ejecuciones y sus resultados' : tab === 'docs' ? 'ver los documentos' : 'cambiar el ticket'} />
+          ) : (
+            <Suspense fallback={opsFallback}>
+              {tab === 'chat' ? (
+                <OpsView view="chat" data={data} issueId={tk.id} key={tk.id} />
+              ) : tab === 'runs' ? (
+                <OpsView view="runs" data={data} issueId={tk.id} ticketKey={ticketKey} />
+              ) : tab === 'docs' ? (
+                <TicketDocs data={data} issueId={tk.id} ticketKey={ticketKey} key={tk.id} />
+              ) : (
+                <OpsView view="actions" data={data} issueId={tk.id} ticketKey={ticketKey} />
+              )}
+            </Suspense>
+          ))}
+        {tab === 'journey' && (
           <>
             {tk && (
               <dl className="meta">
@@ -914,32 +876,18 @@ function TicketRow({ k, title, stage }: { k: string; title: string; stage: Stage
 function AgentPanel({ data }: { data: CompanyData }) {
   const agentId = useStore((s) => s.agentId)!;
   const st = useStore.getState();
+  const auth = useOps((s) => s.auth);
   const a = data.agentById.get(agentId);
-  const [work, setWork] = useState<OpsWorkItem[] | null>(null);
-  const [runs, setRuns] = useState<OpsRun[] | null>(null);
-  useEffect(() => {
-    const ops = host.ops;
-    if (!ops) return;
-    let alive = true;
-    setWork(null);
-    setRuns(null);
-    ops.agentWork(data.company.id, agentId).then((w) => alive && setWork(w)).catch(() => alive && setWork([]));
-    ops.agentRuns(data.company.id, agentId).then((r) => alive && setRuns(r)).catch(() => alive && setRuns([]));
-    return () => {
-      alive = false;
-    };
-  }, [agentId, data.company.id]);
   if (!a) return <h3 className="muted">{t('agent.notFound')}</h3>;
   const look = roleLook(`${a.role} ${a.name}`);
   const current = a.currentTicketId ? data.ticketById.get(a.currentTicketId) : undefined;
-  const fallback = data.tickets
+  const recent = data.tickets
     .filter((tk) => tk.assigneeAgentId === a.id || tk.activeAgentIds.includes(a.id))
     .sort((x, y) => (x.updatedAt < y.updatedAt ? 1 : -1))
-    .slice(0, 12)
-    .map((tk) => ({ id: tk.id, key: tk.key, title: tk.title, stage: tk.stage, updatedAt: tk.updatedAt }));
-  const recent = work ?? fallback;
+    .slice(0, 12);
   const boss = a.reportsToId ? data.agentById.get(a.reportsToId) : undefined;
   const reports = data.agents.filter((x) => x.reportsToId === a.id);
+  const model = currentModel(a.id, a.model);
   return (
     <>
       <div className="t-top">
@@ -952,17 +900,31 @@ function AgentPanel({ data }: { data: CompanyData }) {
             <i />
             {t(`agentState.${a.state}`)}
           </span>
+          <ModelChip agentId={a.id} agentName={a.name} snapshotModel={a.model} />
           <button type="button" className="x" onClick={() => st.clearSelection()} aria-label={t('common.close')}>
             ×
           </button>
         </div>
         <h3>{a.role}</h3>
         <HostLink path={`/agents/${a.id}`}>{t('common.openInPaperclip')} ↗</HostLink>
+        {docsEnabled() && (
+          <button type="button" className="link" onClick={() => openDocs({ companyId: data.company.id })}>
+            🗂 {t('ops.companyDocs')}
+          </button>
+        )}
       </div>
       <div className="t-body tb-agent">
         <dl className="meta">
           <dt>{t('agent.uniform')}</dt>
           <dd>{t(`role.${look.id}`)}</dd>
+          {model && (
+            <>
+              <dt>{t('ops.model')}</dt>
+              <dd>
+                {modelLabel(model)} <code className="mp-raw">{model}</code>
+              </dd>
+            </>
+          )}
           {boss && (
             <>
               <dt>{t('agent.reportsTo')}</dt>
@@ -983,38 +945,26 @@ function AgentPanel({ data }: { data: CompanyData }) {
             </>
           )}
         </dl>
-        <h4>{t('agent.workingOn')}</h4>
-        {current ? (
-          <TicketRow k={current.key} title={current.title} stage={current.stage} />
+        {auth === 'in' ? (
+          <Suspense fallback={opsFallback}>
+            <OpsView view="agent" data={data} agentId={a.id} key={a.id} />
+          </Suspense>
         ) : (
-          <div className="muted">{a.state === 'working' ? t('agent.workingElsewhere') : t('agent.resting')}</div>
-        )}
-        <h4>{t('agent.recentWork')}</h4>
-        {recent.length === 0 && <div className="muted">{work === null && host.ops ? t('common.loading') : t('agent.noWork')}</div>}
-        <div className="rows">
-          {recent.map((w) => (
-            <TicketRow key={w.id} k={w.key} title={w.title} stage={w.stage} />
-          ))}
-        </div>
-        {runs && runs.length > 0 && (
           <>
-            <h4>{t('agent.recentRuns')}</h4>
-            <ul className="runs">
-              {runs.map((r) => {
-                const tk = r.issueId ? data.ticketById.get(r.issueId) : undefined;
-                return (
-                  <li key={r.id}>
-                    <span className={`run-st ${r.status}`}>{t(`run.${r.status}`, undefined, r.status)}</span>
-                    {tk ? (
-                      <button type="button" className="link" onClick={() => st.selectTicket(tk.key)}>
-                        {tk.key}
-                      </button>
-                    ) : null}
-                    <time>{r.startedAt ? timeAgo(r.startedAt) : ''}</time>
-                  </li>
-                );
-              })}
-            </ul>
+            {auth === 'out' && <LoginHint what="ver sus tareas completas, hablarle y darle trabajo" />}
+            <h4>{t('agent.workingOn')}</h4>
+            {current ? (
+              <TicketRow k={current.key} title={current.title} stage={current.stage} />
+            ) : (
+              <div className="muted">{a.state === 'working' ? t('agent.workingElsewhere') : t('agent.resting')}</div>
+            )}
+            <h4>{t('agent.recentWork')}</h4>
+            {recent.length === 0 && <div className="muted">{t('agent.noWork')}</div>}
+            <div className="rows">
+              {recent.map((w) => (
+                <TicketRow key={w.id} k={w.key} title={w.title} stage={w.stage} />
+              ))}
+            </div>
           </>
         )}
       </div>
@@ -1023,6 +973,16 @@ function AgentPanel({ data }: { data: CompanyData }) {
 }
 
 /* ───────────────────────────── Project panel ───────────────────────────── */
+
+function ProjectDocsButton({ data, projectId, name }: { data: CompanyData; projectId: string; name: string }) {
+  const n = useDocs((s) => s.counts[data.company.id]?.[docSlug(name)] ?? 0);
+  return (
+    <button type="button" className="btn-soft wide" onClick={() => openDocs({ companyId: data.company.id, projectId })}>
+      🗂 {t('ops.projectDocs')}
+      {n ? ` (${n})` : ''}
+    </button>
+  );
+}
 
 function ProjectPanel({ data }: { data: CompanyData }) {
   const projectId = useStore((s) => s.projectId)!;
@@ -1079,6 +1039,7 @@ function ProjectPanel({ data }: { data: CompanyData }) {
             );
           })}
         </div>
+        {docsEnabled() && <ProjectDocsButton data={data} projectId={projectId} name={p.name} />}
         <h4>{t('project.tickets', { n: sorted.length })}</h4>
         <TicketTree data={data} items={sorted.map(flatOf)} viewId="project" filters defaultMode="main" empty={t('project.noTickets')} />
       </div>
@@ -1090,17 +1051,253 @@ function Panel() {
   const data = useStore((s) => s.data);
   const kind = useStore((s) => (s.ticketKey ? 'ticket' : s.agentId ? 'agent' : s.projectId ? 'project' : null));
   const sel = useStore((s) => s.ticketKey ?? s.agentId ?? s.projectId);
+  const overlay = useOps((s) => s.overlay);
   const ref = useRef<HTMLElement>(null);
   const [tall, setTall] = useState(false);
   useEffect(() => {
     ref.current?.scrollTo?.(0, 0);
-  }, [sel]);
-  if (!data || !kind) return null;
+  }, [sel, overlay?.kind]);
+  // Keyboard-safe bottom sheet: when the on-screen keyboard shrinks the visual viewport, lift the sheet above it.
+  useEffect(() => {
+    const vv = window.visualViewport;
+    // Scoped to the plugin root (the stylesheet maps `html.kb-open` to `.a3d-root.kb-open`).
+    const rootEl = document.querySelector<HTMLElement>('.a3d-root');
+    if (!vv || !rootEl) return;
+    const apply = () => {
+      const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      rootEl.style.setProperty('--kb', `${Math.round(kb)}px`);
+      rootEl.classList.toggle('kb-open', kb > 80);
+    };
+    apply();
+    vv.addEventListener('resize', apply);
+    vv.addEventListener('scroll', apply);
+    return () => {
+      vv.removeEventListener('resize', apply);
+      vv.removeEventListener('scroll', apply);
+      rootEl.classList.remove('kb-open');
+    };
+  }, []);
+  if (!data || (!kind && !overlay)) return null;
   return (
-    <aside className={`card panel k-${kind}${tall ? ' tall' : ''}`} ref={ref} aria-live="polite">
+    <aside className={`card panel k-${overlay ? `ov-${overlay.kind}` : kind}${tall ? ' tall' : ''}`} ref={ref} aria-live="polite">
       <button type="button" className="grip" onClick={() => setTall(!tall)} aria-label={tall ? t('panel.shrink') : t('panel.grow')} />
-      {kind === 'ticket' ? <TicketPanel data={data} /> : kind === 'agent' ? <AgentPanel data={data} /> : <ProjectPanel data={data} />}
+      {overlay ? (
+        <Suspense fallback={opsFallback}>
+          <OpsView view="overlay" data={data} overlay={overlay} key={overlay.kind === 'run' ? overlay.runId : overlay.kind} />
+        </Suspense>
+      ) : kind === 'ticket' ? (
+        <TicketPanel data={data} />
+      ) : kind === 'agent' ? (
+        <AgentPanel data={data} />
+      ) : (
+        <ProjectPanel data={data} />
+      )}
     </aside>
+  );
+}
+
+function Toast() {
+  const toast = useOps((s) => s.toast);
+  if (!toast) return null;
+  return (
+    <div className={`card toast${toast.error ? ' bad' : ''}`} role={toast.error ? 'alert' : 'status'}>
+      <span>{toast.text}</span>
+      {toast.action && (
+        <button
+          type="button"
+          className="link"
+          onClick={() => {
+            toast.action!.run();
+            useOps.setState({ toast: null });
+          }}
+        >
+          {toast.action.label}
+        </button>
+      )}
+      <button type="button" className="x" onClick={() => useOps.setState({ toast: null })} aria-label={t('ops.closeToast')}>
+        ×
+      </button>
+    </div>
+  );
+}
+
+/** The voice assistant (optional service). Nothing of it loads until the mic is first used. */
+function VoiceDock() {
+  const [open, setOpen] = useState(false);
+  const mod = useRef<Awaited<ReturnType<typeof voiceModule>> | null>(null);
+  const [phase, setPhase] = useState('idle');
+  useEffect(() => {
+    if (!open) return;
+    let off: (() => void) | undefined;
+    void import('../voice/engine').then((e) => {
+      setPhase(e.useVoice.getState().phase);
+      off = e.useVoice.subscribe((s) => setPhase(s.phase));
+    });
+    return () => off?.();
+  }, [open]);
+  const down = () => {
+    if (!open) {
+      setOpen(true);
+      void voiceModule().then((m) => {
+        mod.current = m;
+        m.micDown();
+        m.micUp();
+      });
+      return;
+    }
+    mod.current?.micDown();
+  };
+  const [big, setBig] = useState(() => params.get('a3d-voice') === '1' && !flags.readonly);
+  return (
+    <div className={`voice-dock${open ? ' open' : ''}`}>
+      {big && !open && (
+        <button
+          type="button"
+          className="voice-start"
+          onClick={() => {
+            setBig(false);
+            down();
+          }}
+        >
+          <b>🎙 Tocar para empezar</b>
+          <span>Luna te escucha en modo conversación. Di «Luna, silencio» para pausar o «terminar» para acabar.</span>
+        </button>
+      )}
+      {open && (
+        <Suspense fallback={null}>
+          <VoicePanel
+            onClose={() => {
+              setOpen(false);
+              setPhase('idle');
+            }}
+          />
+        </Suspense>
+      )}
+      <button
+        type="button"
+        className={`mic ph-${open ? phase : 'idle'}`}
+        aria-label={t('ops.talk')}
+        title={t('ops.talk')}
+        onPointerDown={(e) => {
+          e.preventDefault();
+          down();
+        }}
+        onPointerUp={() => open && mod.current?.micUp()}
+        onPointerLeave={() => open && phase === 'listening' && mod.current?.micUp()}
+        onKeyDown={(e) => {
+          if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+            e.preventDefault();
+            down();
+          }
+        }}
+        onKeyUp={(e) => {
+          if (e.key === ' ' || e.key === 'Enter') mod.current?.micUp();
+        }}
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+          <path fill="currentColor" d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 0 0-7 0v6A3.5 3.5 0 0 0 12 15Zm6-3.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V20H9a1 1 0 1 0 0 2h6a1 1 0 1 0 0-2h-2v-2.59a6 6 0 0 0 5-5.91Z" />
+        </svg>
+      </button>
+    </div>
+  );
+}
+
+/** Documents panel and reader (lazy), plus drag-and-drop of files anywhere on the scene. */
+function DocsLayer() {
+  const panel = useDocs((s) => !!s.panel);
+  const viewer = useDocs((s) => !!s.viewer);
+  const [drag, setDrag] = useState(false);
+  const companyId = useStore((s) => s.companyId);
+  const auth = useOps((s) => s.auth);
+  const version = useDocs((s) => s.version);
+  const loaded = useStore((s) => s.data?.company.id === s.companyId);
+  const on = docsEnabled();
+  // How many documents each project has (project panel), refreshed after every change.
+  useEffect(() => {
+    if (!on || !companyId || auth !== 'in' || !loaded) return;
+    let alive = true;
+    void import('../docs/api')
+      .then(({ getDocs }) => getDocs().tree(companyId))
+      .then((tree) => {
+        if (!alive) return;
+        const counts: Record<string, number> = {};
+        const delivered: Record<string, number> = {};
+        for (const i of tree.items) {
+          if (i.archived) continue;
+          if (i.deliverable && i.ticket) delivered[i.ticket] = (delivered[i.ticket] ?? 0) + 1;
+          else counts[i.project] = (counts[i.project] ?? 0) + 1;
+        }
+        useDocs.setState((s) => ({ counts: { ...s.counts, [companyId]: counts }, delivered: { ...s.delivered, [companyId]: delivered } }));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [on, companyId, auth, version, loaded]);
+  useEffect(() => {
+    if (!on || !companyId || auth !== 'in') return;
+    const id = setInterval(() => {
+      if (!document.hidden && (useDocs.getState().panel || useStore.getState().ticketKey)) useDocs.setState((s) => ({ version: s.version + 1 }));
+    }, 20_000);
+    return () => clearInterval(id);
+  }, [on, companyId, auth]);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!on) return;
+    // Listen on the plugin root only: Paperclip's own drag-and-drop elsewhere on the page is left alone.
+    const el = (root.current?.closest('.a3d-root') as HTMLElement | null) ?? null;
+    if (!el) return;
+    let depth = 0;
+    const has = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+    const can = () => !!useStore.getState().companyId && canWrite(useOps.getState());
+    const enter = (e: DragEvent) => {
+      if (has(e) && can()) {
+        depth++;
+        setDrag(true);
+      }
+    };
+    const leave = () => {
+      depth = Math.max(0, depth - 1);
+      if (!depth) setDrag(false);
+    };
+    const over = (e: DragEvent) => {
+      if (has(e)) e.preventDefault();
+    };
+    const drop = (e: DragEvent) => {
+      depth = 0;
+      setDrag(false);
+      if (!has(e)) return;
+      e.preventDefault();
+      const st = useStore.getState();
+      const files = [...(e.dataTransfer?.files ?? [])];
+      if (!st.companyId || !files.length || !can()) return;
+      const cur = useDocs.getState().panel;
+      openDocs({ companyId: st.companyId, projectId: cur?.projectId ?? st.projectId ?? (st.ticketKey ? st.data?.ticketByKey.get(st.ticketKey)?.projectId : null), ticketKey: cur?.ticketKey ?? st.ticketKey, tab: 'docs' }, files);
+    };
+    el.addEventListener('dragenter', enter);
+    el.addEventListener('dragleave', leave);
+    el.addEventListener('dragover', over);
+    el.addEventListener('drop', drop);
+    return () => {
+      el.removeEventListener('dragenter', enter);
+      el.removeEventListener('dragleave', leave);
+      el.removeEventListener('dragover', over);
+      el.removeEventListener('drop', drop);
+    };
+  }, [on]);
+  return (
+    <div ref={root} style={{ display: 'contents' }}>
+      {drag && (
+        <div className="drop-veil" aria-hidden="true">
+          <span>{t('ops.dropHere')}</span>
+        </div>
+      )}
+      <Suspense fallback={null}>
+        {panel && on && <DocsPanel />}
+        {viewer && <DocViewer />}
+      </Suspense>
+    </div>
   );
 }
 
@@ -1122,6 +1319,8 @@ export default function Hud() {
   const error = useStore((s) => s.error);
   const hasCompanies = useStore((s) => s.companies.length > 0);
   const inCompany = useStore((s) => !!s.companyId);
+  const companyId = useStore((s) => s.companyId);
+  useEffect(() => setOpsCompany(companyId), [companyId]);
   return (
     <div className={`hud${inCompany ? ' in' : ''}`}>
       <TopBar />
@@ -1129,6 +1328,9 @@ export default function Hud() {
       <ProjectList />
       <Ticker />
       <Panel />
+      <DocsLayer />
+      <Toast />
+      {servicesEnabled() && <VoiceDock />}
       {error && (
         <div className="card error" role="alert">
           {t(error)}

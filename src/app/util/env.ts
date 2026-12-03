@@ -52,7 +52,38 @@ export const flags = {
   /** Demo only: freezes the simulator so screenshots are reproducible. */
   freeze: params.get('a3d-freeze') === '1',
   seed: Number(params.get('a3d-seed') ?? '7') || 7,
+  /** Alias used by the operations, documents and voice layers: demo data and in-memory operations. */
+  get mock(): boolean {
+    return this.demo || demoForced;
+  },
+  embed: false,
+  get mockSeed(): number {
+    return this.seed;
+  },
+  /** `?a3d-readonly=1`: hides every action; the panels stay readable. */
+  readonly: params.get('a3d-readonly') === '1',
+  readonlyForcedLoggedOut: false,
 };
+
+let demoForced = false;
+/** The embedding page asked for demo data (standalone demo build). */
+export function forceDemo(on: boolean): void {
+  demoForced = on;
+}
+
+let servicesBase: string | null = null;
+/** Base URL of the optional companion services (documents + voice). null = those features are hidden. */
+export function setServicesBase(url: string | null | undefined): void {
+  const v = typeof url === 'string' ? url.trim().replace(/\/+$/, '') : '';
+  servicesBase = /^https?:\/\/[^\s/]+(\/[^\s]*)?$/i.test(v) ? v : null;
+}
+export function getServicesBase(): string | null {
+  return servicesBase;
+}
+/** Documents, uploads, workspace, deliverables, CAD and voice need the companion services (or the demo). */
+export function servicesEnabled(): boolean {
+  return !!servicesBase || flags.mock;
+}
 
 export function initialQuality(): Quality {
   const q = params.get('a3d-quality');

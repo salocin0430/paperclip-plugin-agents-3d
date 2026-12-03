@@ -6,23 +6,6 @@
 .settings .chk { display: flex; gap: 8px; align-items: center; font-size: 12.5px; }
 .seg:has(> :nth-child(2):last-child) { grid-template-columns: 1fr 1fr; }
 .host-link { display: inline-block; margin: -4px 0 6px; text-decoration: none; }
-.chat { gap: 10px; padding-bottom: 6px; }
-.msgs { display: flex; flex-direction: column; gap: 8px; }
-.msg { padding: 8px 10px; border-radius: 12px; background: rgba(31, 42, 58, 0.05); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
-.msg.user { background: #e8f0fe; align-self: flex-end; max-width: 92%; }
-.msg.agent { background: #f2f6f3; max-width: 96%; }
-.msg.system { background: none; color: var(--muted); font-size: 12px; text-align: center; }
-.m-head { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; font-size: 12px; }
-.m-head i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-.m-head .who { font-weight: 700; color: var(--fg); }
-.m-head time { margin-left: auto; color: var(--muted); font-size: 11px; }
-.msg .plain { white-space: pre-wrap; }
-.msg .md p + p, .msg .md ul, .msg .md ol { margin-top: 6px; }
-.msg .md ul, .msg .md ol { padding-left: 18px; list-style: revert; }
-.chat .err { font-size: 12.5px; color: #a02a2e; font-weight: 600; }
-.composer { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
-.composer textarea { width: 100%; font: inherit; font-size: 14px; color: var(--fg); border: 1px solid #cfd6df; border-radius: 12px; padding: 9px 12px; background: #fff; resize: vertical; min-height: 64px; max-height: 220px; line-height: 1.4; user-select: text; -webkit-user-select: text; }
-.composer .c-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .runs { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
 .runs li { display: flex; align-items: center; gap: 8px; }
 .runs time { margin-left: auto; color: var(--muted); font-size: 11px; }

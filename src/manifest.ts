@@ -16,6 +16,21 @@ const manifest: PaperclipPluginManifestV1 = {
   author: "paperclip-plugin-agents-3d contributors",
   categories: ["ui"],
   capabilities: ["ui.page.register", "ui.sidebar.register", "ui.dashboardWidget.register"],
+  // Optional companion services (documents, workspace, deliverables, CAD viewers, voice). Leave empty to
+  // hide those features; everything else works with Paperclip alone. See docs/SERVICES.md.
+  instanceConfigSchema: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      servicesBaseUrl: {
+        type: "string",
+        title: "Companion services base URL",
+        description:
+          "Origin of the optional documents + voice services (for example https://services.example.com). They must allow this Paperclip origin (CORS with credentials) and check the viewer's Paperclip session. Leave empty to hide documents, uploads, workspace, deliverables, CAD viewers, voice and dictation.",
+        default: "",
+      },
+    },
+  },
   entrypoints: {
     worker: "./dist/worker.js",
     ui: "./dist/ui",

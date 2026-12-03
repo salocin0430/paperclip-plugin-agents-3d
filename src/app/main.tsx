@@ -4,12 +4,11 @@ import { Component, useEffect, useLayoutEffect, type ReactNode } from 'react';
 import { configureSource } from './data/source';
 import { configureHost, type HostBridge } from './host';
 import { t, useLocale } from './i18n';
-import { createRealOps, type OpsApi } from './ops/api';
 import World from './scene/World';
 import { startUrlSync, storeHooks, useStore } from './state/store';
 import type { CompanySummary } from './types';
 import Hud from './ui/Hud';
-import { flags, isMobile, setAssetBase } from './util/env';
+import { flags, forceDemo, isMobile, setAssetBase, setServicesBase } from './util/env';
 import baseCss from './styles.css';
 import pluginCss from './styles-plugin.css';
 
@@ -22,7 +21,7 @@ export interface Agents3DAppProps {
   demo?: boolean;
   /** URL of the plugin's UI folder (models are loaded from `<assetBase>models/`). */
   assetBase: string;
-  host?: Partial<Omit<HostBridge, 'ops'>>;
+  host?: Partial<HostBridge>;
   /** Move the host to another company's page (valley → village). Return true if handled. */
   onNavigateCompany?: (c: CompanySummary) => boolean;
   /** Paperclip API base (default `/api`). */
@@ -30,17 +29,6 @@ export interface Agents3DAppProps {
 }
 
 const STYLE_ID = 'agents-3d-styles';
-
-/** Demo operations live in the demo chunk with the simulator: real viewers never download either. */
-function lazyDemoOps(): OpsApi {
-  const ops = import('./ops/demo').then((m) => m.createDemoOps());
-  return {
-    comments: (k) => ops.then((o) => o.comments(k)),
-    addComment: (k, b) => ops.then((o) => o.addComment(k, b)),
-    agentWork: (c, a) => ops.then((o) => o.agentWork(c, a)),
-    agentRuns: (c, a) => ops.then((o) => o.agentRuns(c, a)),
-  };
-}
 
 function injectStyles(): void {
   if (typeof document === 'undefined' || document.getElementById(STYLE_ID)) return;
@@ -74,19 +62,20 @@ class SceneBoundary extends Component<{ children: ReactNode }, { failed: boolean
 export function Agents3DApp(props: Agents3DAppProps) {
   const demo = !!(props.demo || flags.demo);
   const locale = useLocale((s) => s.locale);
+  // Before the children render: the HUD decides from this whether the optional services exist.
+  forceDemo(demo);
+  setServicesBase(props.host?.servicesBase ?? null);
 
   useLayoutEffect(() => {
     injectStyles();
     setAssetBase(props.assetBase);
     configureSource({ demo, seed: flags.seed, frozen: flags.freeze, apiBase: props.apiBase });
-    configureHost({
-      ...props.host,
-      canWrite: props.host?.canWrite ?? true,
-      ops: demo ? lazyDemoOps() : createRealOps(props.apiBase),
-    });
+    forceDemo(demo);
+    setServicesBase(props.host?.servicesBase ?? null);
+    configureHost({ ...props.host, canWrite: props.host?.canWrite ?? true });
     storeHooks.navigateCompany = props.onNavigateCompany ?? null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [demo, props.assetBase, props.apiBase]);
+  }, [demo, props.assetBase, props.apiBase, props.host?.servicesBase]);
 
   useEffect(() => {
     const stop = startUrlSync();
@@ -103,7 +92,7 @@ export function Agents3DApp(props: Agents3DAppProps) {
       <SceneBoundary>
         <World />
       </SceneBoundary>
-      <Hud />
+      <Hud key={props.host?.servicesBase ?? ''} />
     </div>
   );
 }
