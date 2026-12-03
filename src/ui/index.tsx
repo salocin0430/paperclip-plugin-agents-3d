@@ -12,14 +12,33 @@ import { PAGE_ROUTE, PLUGIN_ID, PLUGIN_VERSION } from "../constants.js";
 import { s } from "./strings.js";
 
 /**
- * Paperclip serves the plugin's `dist/ui/` folder at `/_plugins/<plugin key or id>/ui/`. The entry itself
- * is evaluated from a blob: URL, so it cannot use relative URLs (or import.meta.url); the key-based path is stable.
+ * Paperclip serves the plugin's `dist/ui/` folder at `/_plugins/<install id>/ui/`. The install id is a
+ * per-instance uuid (some host versions fail on the plugin key), so it is looked up once from the host's
+ * own UI-contributions list. The entry is evaluated from a blob: URL, so URLs must be absolute.
  */
 export const UI_BASE = `/_plugins/${PLUGIN_ID}/ui/`;
 
+let resolvedBase: string | null = null;
+let basePromise: Promise<string> | null = null;
+
 /** Absolute URL: a root-relative specifier cannot be resolved from a blob: module. */
 function uiBaseUrl(): string {
-  return `${window.location.origin}${UI_BASE}`;
+  return `${window.location.origin}${resolvedBase ?? UI_BASE}`;
+}
+
+function resolveBase(): Promise<string> {
+  basePromise ??= fetch("/api/plugins/ui-contributions", { credentials: "same-origin", headers: { accept: "application/json" } })
+    .then((r) => (r.ok ? r.json() : []))
+    .then((list: unknown) => {
+      const mine = Array.isArray(list) ? (list as { pluginId?: unknown; pluginKey?: unknown }[]).find((c) => c?.pluginKey === PLUGIN_ID) : undefined;
+      resolvedBase = typeof mine?.pluginId === "string" ? `/_plugins/${encodeURIComponent(mine.pluginId)}/ui/` : UI_BASE;
+      return resolvedBase;
+    })
+    .catch(() => {
+      basePromise = null;
+      return UI_BASE;
+    });
+  return basePromise;
 }
 
 interface AppModule {
@@ -40,7 +59,7 @@ interface AppModule {
 let appPromise: Promise<AppModule> | null = null;
 
 function loadApp(): Promise<AppModule> {
-  appPromise ??= (import(/* @vite-ignore */ `${uiBaseUrl()}app/app.js?v=${PLUGIN_VERSION}`) as Promise<AppModule>).catch((err: unknown) => {
+  appPromise ??= resolveBase().then(() => import(/* @vite-ignore */ `${uiBaseUrl()}app/app.js?v=${PLUGIN_VERSION}`) as Promise<AppModule>).catch((err: unknown) => {
     appPromise = null;
     throw err;
   });
