@@ -51,7 +51,8 @@ try {
     }
     // Let the camera settle and the models stream in (software GL is slow).
     await page.waitForTimeout(9000);
-    await page.screenshot({ path: path.join(out, `${s.name}.jpg`), type: "jpeg", quality: 82 });
+    // host-sim is a loader check, not a README image.
+    if (s.name !== "host-sim") await page.screenshot({ path: path.join(out, `${s.name}.jpg`), type: "jpeg", quality: 82 });
     console.log("shot", s.name);
     await page.close();
   }
