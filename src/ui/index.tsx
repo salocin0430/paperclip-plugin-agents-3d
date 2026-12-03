@@ -120,7 +120,9 @@ export function Agents3DPage({ context }: PluginPageProps) {
           }}
           onNavigateCompany={(c) => {
             if (c.id === context.companyId) return false;
-            nav.navigate(`/${c.key}/${PAGE_ROUTE}`);
+            // The host prefixes the current company to every plugin path (/LAO/INK/...), so switching
+            // company is a full navigation: the host then selects the new company from the URL.
+            window.location.assign(`${window.location.origin}/${encodeURIComponent(c.key)}/${PAGE_ROUTE}`);
             return true;
           }}
         />
