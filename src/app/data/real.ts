@@ -36,7 +36,7 @@ export function createRealSource(opts: RealSourceOptions = {}): DataSource & { g
   const base = (opts.base ?? '/api').replace(/\/+$/, '');
   const doFetch = opts.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
   const pollMs = opts.pollMs ?? 20_000;
-  const closedWindowMs = opts.closedWindowMs ?? 24 * 3600_000;
+  const closedWindowMs = opts.closedWindowMs ?? 7 * 24 * 3600_000;
 
   async function get<T>(path: string): Promise<T> {
     const ctrl = new AbortController();
