@@ -1,0 +1,8 @@
+{
+  "name": "agents-3d-files",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "scripts": { "start": "node src/main.mjs", "test": "node test/run.mjs" },
+  "dependencies": { "busboy": "1.6.0" }
+}

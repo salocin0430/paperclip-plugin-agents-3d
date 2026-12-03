@@ -1,0 +1,14 @@
+#!/bin/sh
+# Sourced by the nginx image entrypoint before the templates are rendered: turns the comma-separated
+# ALLOWED_ORIGINS into an anchored-alternation regex with every regex metacharacter escaped.
+if [ -z "${ALLOWED_ORIGINS:-}" ]; then
+  echo "ALLOWED_ORIGINS is required (the Paperclip origin, e.g. https://paperclip.example.com)" >&2
+  exit 1
+fi
+ALLOWED_ORIGIN_REGEX="$(printf '%s' "$ALLOWED_ORIGINS" | tr -d ' ' | sed -e 's/[.[\*^$()+?{}|]/\\&/g' -e 's/,/|/g')"
+export ALLOWED_ORIGIN_REGEX
+export GATEWAY_LISTEN="${GATEWAY_LISTEN:-127.0.0.1:8090}"
+export FILES_UPSTREAM="${FILES_UPSTREAM:-http://127.0.0.1:5186}"
+export VOICE_UPSTREAM="${VOICE_UPSTREAM:-http://127.0.0.1:5184}"
+export MAX_UPLOAD_BODY="${MAX_UPLOAD_BODY:-520m}"
+export NGINX_ENVSUBST_FILTER="^(ALLOWED_ORIGIN_REGEX|GATEWAY_LISTEN|FILES_UPSTREAM|VOICE_UPSTREAM|MAX_UPLOAD_BODY)$"

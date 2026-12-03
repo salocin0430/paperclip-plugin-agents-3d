@@ -7,3 +7,5 @@ screenshots/tmp/
 .DS_Store
 *.tgz
 .pnpm-store/
+services/.env
+services/.claude-login/

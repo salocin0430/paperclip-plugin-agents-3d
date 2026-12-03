@@ -1,0 +1,76 @@
+# Agents 3D companion services: documents (files), voice relay, and a small nginx gateway that puts both
+# behind one origin with the CSRF/CORS rules. Everything listens on 127.0.0.1 only; publish the gateway
+# through your TLS terminator on the SAME HOSTNAME as Paperclip (another port), so the browser sends the
+# Paperclip session cookie to it. See ../docs/SERVICES.md.
+#
+#   cp .env.example .env    # then edit it
+#   docker compose up -d --build
+#
+# Host networking (Linux): the services reach Paperclip on loopback, as a browser on that host would.
+name: agents-3d-services
+
+services:
+  files:
+    build: ./files
+    network_mode: host
+    restart: unless-stopped
+    user: "${SERVICES_UID:-1000}:${SERVICES_GID:-1000}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    cpus: 1
+    pids_limit: 128
+    environment:
+      LISTEN: "127.0.0.1:${FILES_PORT:-5186}"
+      PAPERCLIP_UPSTREAM: "${PAPERCLIP_URL:?set PAPERCLIP_URL}"
+      APP_ORIGIN_REGEX: "${ALLOWED_ORIGIN_REGEX:?set ALLOWED_ORIGIN_REGEX (see .env.example)}"
+      WORKSPACES_ROOT: /workspaces
+      WORKSPACE_MAP: "${WORKSPACE_MAP:-{}}"
+      DOCS_DIR_MAP: "${DOCS_DIR_MAP:-{}}"
+      CONTAINER_PREFIX: "${CONTAINER_PREFIX:-/paperclip/workspaces}"
+    volumes:
+      - "${WORKSPACES_DIR:?set WORKSPACES_DIR}:/workspaces"
+
+  voice:
+    build: ./voice
+    network_mode: host
+    restart: unless-stopped
+    user: "${SERVICES_UID:-1000}:${SERVICES_GID:-1000}"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m,uid=${SERVICES_UID:-1000},gid=${SERVICES_GID:-1000}
+      - /home/voice:rw,nosuid,size=32m,uid=${SERVICES_UID:-1000},gid=${SERVICES_GID:-1000}
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    cpus: 1.5
+    pids_limit: 256
+    environment:
+      LISTEN: "127.0.0.1:${VOICE_PORT:-5184}"
+      PAPERCLIP_UPSTREAM: "${PAPERCLIP_URL:?set PAPERCLIP_URL}"
+      APP_ORIGIN_REGEX: "${ALLOWED_ORIGIN_REGEX:?set ALLOWED_ORIGIN_REGEX (see .env.example)}"
+      VOICE_AUTH: "${VOICE_AUTH:-}"
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      VOICE_MODEL: "${VOICE_MODEL:-haiku}"
+      VOICE_LANGUAGE: "${VOICE_LANGUAGE:-español colombiano}"
+      VOICE_TTS_VOICES: "${VOICE_TTS_VOICES:-}"
+      VOICE_DEFAULT: "${VOICE_DEFAULT:-}"
+    volumes:
+      # Claude login folder (read-write: Claude Code refreshes the token there). Unused with an API key;
+      # point it at an empty folder then.
+      - "${CLAUDE_LOGIN_DIR:-./.claude-login}:/home/voice/.claude"
+
+  gateway:
+    image: nginx:1.27-alpine
+    network_mode: host
+    restart: unless-stopped
+    depends_on: [files, voice]
+    environment:
+      ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:?set ALLOWED_ORIGINS}"
+      GATEWAY_LISTEN: "127.0.0.1:${GATEWAY_PORT:-8090}"
+      FILES_UPSTREAM: "http://127.0.0.1:${FILES_PORT:-5186}"
+      VOICE_UPSTREAM: "http://127.0.0.1:${VOICE_PORT:-5184}"
+    volumes:
+      - ./gateway/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./gateway/05-origins.envsh:/docker-entrypoint.d/05-origins.envsh:ro

@@ -1,0 +1,97 @@
+# Agents 3D companion services gateway: one origin for /files/ (documents service) and /voice/ws (voice
+# relay). Put a TLS terminator in front of it (the plugin page is https, so these must be https too).
+#
+# CSRF guard: any state-changing request and every WebSocket upgrade must carry an Origin from
+# ALLOWED_ORIGINS. CORS with credentials is granted to exactly those origins on /files/ (the Paperclip
+# page that hosts the plugin is another origin: same host, another port). Each service then checks the
+# Paperclip session (and, for files, company membership) itself, with the viewer's own cookie.
+map $http_origin $origin_ok {
+  default 0;
+  "~^(${ALLOWED_ORIGIN_REGEX})$" 1;
+}
+map "$request_method:$http_upgrade" $needs_origin {
+  default 1;
+  "~^(GET|HEAD|OPTIONS):$" 0;
+}
+map "$needs_origin:$origin_ok" $blocked {
+  default 0;
+  "1:0" 1;
+}
+map $http_upgrade $connection_upgrade {
+  default upgrade;
+  "" "";
+}
+map $origin_ok $cors_origin {
+  default "";
+  1 $http_origin;
+}
+map $origin_ok $cors_credentials {
+  default "";
+  1 "true";
+}
+map $origin_ok $cors_methods {
+  default "";
+  1 "GET, POST, OPTIONS";
+}
+map $origin_ok $cors_headers {
+  default "";
+  1 "Content-Type, Accept";
+}
+
+server {
+  listen ${GATEWAY_LISTEN};
+  server_name _;
+  server_tokens off;
+
+  location /files/ {
+    default_type application/json;
+    add_header Access-Control-Allow-Origin $cors_origin always;
+    add_header Access-Control-Allow-Credentials $cors_credentials always;
+    add_header Access-Control-Allow-Methods $cors_methods always;
+    add_header Access-Control-Allow-Headers $cors_headers always;
+    add_header Access-Control-Expose-Headers "Content-Disposition, Content-Length, Content-Type" always;
+    add_header Access-Control-Max-Age 600 always;
+    add_header Vary Origin always;
+    add_header X-Content-Type-Options nosniff always;
+    # CORS preflight is answered here (the service itself only speaks GET and POST).
+    if ($request_method = OPTIONS) {
+      return 204;
+    }
+    if ($blocked) {
+      return 403 '{"error":"origin not allowed"}';
+    }
+    # Nothing is ever deleted through this gateway.
+    if ($request_method = DELETE) {
+      return 405 '{"error":"deletes are not allowed"}';
+    }
+    client_max_body_size ${MAX_UPLOAD_BODY};
+    proxy_request_buffering off;
+    proxy_buffering off;
+    proxy_pass ${FILES_UPSTREAM};
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Origin $http_origin;
+    proxy_set_header Authorization "";
+    proxy_read_timeout 15m;
+    proxy_send_timeout 15m;
+  }
+
+  location = /voice/ws {
+    if ($blocked) {
+      return 403;
+    }
+    proxy_pass ${VOICE_UPSTREAM}/ws;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_set_header Origin $http_origin;
+    proxy_set_header Authorization "";
+    proxy_buffering off;
+    proxy_read_timeout 15m;
+    proxy_send_timeout 15m;
+  }
+
+  location / {
+    return 404;
+  }
+}
