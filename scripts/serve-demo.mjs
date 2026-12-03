@@ -11,6 +11,8 @@ const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; ch
 http
   .createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
+    // Same path Paperclip serves plugin UI from (used by host-sim.html).
+    url.pathname = url.pathname.replace(/^\/_plugins\/agents-3d\/ui\//, "/ui/");
     const file = path.resolve(root, "." + decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname));
     if (!file.startsWith(root + path.sep) && file !== root) {
       res.writeHead(403).end();

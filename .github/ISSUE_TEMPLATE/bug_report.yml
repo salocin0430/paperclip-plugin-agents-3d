@@ -1,0 +1,33 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for the report! Please do not paste real company, agent or ticket data; describe it or reproduce it with the demo (`?a3d-demo=1`).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Open /<company>/agents-3d\n2. Click a ticket\n3. ..."
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Plugin version, Paperclip version, browser and OS
+      placeholder: "plugin 0.1.0, Paperclip 0.3.1, Firefox 140 on macOS"
+    validations:
+      required: true
+  - type: textarea
+    id: console
+    attributes:
+      label: Browser console output
+      description: Errors from the developer console, if any (remove anything private).
+      render: text

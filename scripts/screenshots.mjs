@@ -23,6 +23,8 @@ const shots = [
   { name: "company-night", q: "a3d-time=night", w: 1440, h: 900 },
   { name: "valley", q: "a3d-time=day&company=valley", w: 1440, h: 900 },
   { name: "mobile", q: "a3d-time=day&ticket=ACME-102", w: 390, h: 844 },
+  // Paperclip's loader path: entry fetched, bare imports rewritten to blob: shims, app chunk loaded by URL.
+  { name: "host-sim", page: "host-sim.html", q: "a3d-demo=1&a3d-time=day", w: 1440, h: 900 },
 ];
 
 const only = process.env.SHOTS ? new Set(process.env.SHOTS.split(",")) : null;
@@ -33,11 +35,20 @@ try {
     if (only && !only.has(s.name)) continue;
     const page = await browser.newPage({ viewport: { width: s.w, height: s.h }, deviceScaleFactor: 1, locale: s.name === "mobile" ? "es-ES" : "en-US" });
     page.on("pageerror", (e) => errors.push(`${s.name}: ${e.message}`));
-    page.on("console", (m) => m.type() === "error" && errors.push(`${s.name}: console: ${m.text()}`));
-    await page.goto(`http://localhost:${port}/?a3d-freeze=1&a3d-quality=${s.name === "mobile" ? "low" : "high"}&${s.q}`);
+    page.on("console", (m) => {
+      // host-sim has no Paperclip API behind it: the widget's 404 is expected.
+      if (m.type() === "error" && !(s.name === "host-sim" && /404/.test(m.text()))) errors.push(`${s.name}: console: ${m.text()}`);
+    });
+    await page.goto(`http://localhost:${port}/${s.page ?? ""}?a3d-freeze=1&a3d-quality=${s.name === "mobile" ? "low" : "high"}&${s.q}`);
     await page.waitForSelector(s.name === "valley" ? ".lb-company" : ".lb-zone", { timeout: 60_000 });
     if (s.q.includes("ticket=")) await page.waitForSelector(".panel .timeline, .panel .muted", { timeout: 30_000 });
     if (s.q.includes("agent=")) await page.waitForSelector(".panel .rows", { timeout: 30_000 });
+    if (s.name === "host-sim") {
+      const href = await page.getAttribute("#slot-sidebar a", "href");
+      if (href !== "/ACME/agents-3d") errors.push(`host-sim: sidebar link href ${href}`);
+      const widget = await page.textContent("#slot-widget");
+      if (!widget?.includes("Agents 3D")) errors.push("host-sim: widget did not render");
+    }
     // Let the camera settle and the models stream in (software GL is slow).
     await page.waitForTimeout(9000);
     await page.screenshot({ path: path.join(out, `${s.name}.jpg`), type: "jpeg", quality: 82 });

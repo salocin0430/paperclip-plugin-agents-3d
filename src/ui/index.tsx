@@ -13,9 +13,14 @@ import { s } from "./strings.js";
 
 /**
  * Paperclip serves the plugin's `dist/ui/` folder at `/_plugins/<plugin key or id>/ui/`. The entry itself
- * is evaluated from a blob: URL, so relative URLs cannot be used; the key-based path is stable.
+ * is evaluated from a blob: URL, so it cannot use relative URLs (or import.meta.url); the key-based path is stable.
  */
 export const UI_BASE = `/_plugins/${PLUGIN_ID}/ui/`;
+
+/** Absolute URL: a root-relative specifier cannot be resolved from a blob: module. */
+function uiBaseUrl(): string {
+  return `${window.location.origin}${UI_BASE}`;
+}
 
 interface AppModule {
   Agents3DApp: ComponentType<{
@@ -35,7 +40,7 @@ interface AppModule {
 let appPromise: Promise<AppModule> | null = null;
 
 function loadApp(): Promise<AppModule> {
-  appPromise ??= (import(/* @vite-ignore */ `${UI_BASE}app/app.js?v=${PLUGIN_VERSION}`) as Promise<AppModule>).catch((err: unknown) => {
+  appPromise ??= (import(/* @vite-ignore */ `${uiBaseUrl()}app/app.js?v=${PLUGIN_VERSION}`) as Promise<AppModule>).catch((err: unknown) => {
     appPromise = null;
     throw err;
   });
@@ -87,7 +92,7 @@ export function Agents3DPage({ context }: PluginPageProps) {
       {App ? (
         <App
           companyId={context.companyId}
-          assetBase={UI_BASE}
+          assetBase={uiBaseUrl()}
           host={{
             href: (path) => nav.resolveHref(path),
             navigate: (path) => nav.navigate(path),

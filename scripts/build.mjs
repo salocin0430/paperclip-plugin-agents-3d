@@ -106,6 +106,14 @@ function copyModels(outDir) {
 }
 
 // Source maps only while developing: they would triple the published package.
+/** Fails the build if the slot entry has an import form the host loader cannot rewrite. */
+function checkEntry(file) {
+  const src = fs.readFileSync(file, "utf8");
+  const bad = src.match(/(?:from|import)\s*["'](?:react|react-dom|@paperclipai\/plugin-sdk)[^"']*["']/g)?.filter((m) => !/^(from|import) ["']/.test(m));
+  const unknown = [...src.matchAll(/ from ["']([^"'./][^"']*)["']/g)].map((m) => m[1]).filter((x) => !["react", "react/jsx-runtime", "react-dom", "@paperclipai/plugin-sdk/ui"].includes(x));
+  if (bad?.length || unknown.length) throw new Error(`dist/ui/index.js has imports the Paperclip loader cannot resolve: ${[...(bad ?? []), ...unknown].join(", ")}`);
+}
+
 const common = { bundle: true, format: "esm", sourcemap: watch, logLevel: "info", legalComments: "linked" };
 
 const configs = [
@@ -134,7 +142,9 @@ const configs = [
     platform: "browser",
     target: "es2022",
     jsx: "automatic",
-    minify: !watch,
+    // Never minified: Paperclip's loader rewrites bare imports by matching ` from "react"` (with the space),
+    // which minified output (`from"react"`) would defeat. The entry is a few kilobytes anyway.
+    minify: false,
     external: ["react", "react-dom", "react/jsx-runtime", "@paperclipai/plugin-sdk/ui", "@paperclipai/plugin-sdk/ui/hooks"],
   },
   {
@@ -155,8 +165,8 @@ const configs = [
 if (demo) {
   configs.push({
     ...common,
-    entryPoints: [path.join(root, "demo/main.tsx")],
-    outfile: path.join(root, "demo-dist/demo.js"),
+    entryPoints: { demo: path.join(root, "demo/main.tsx"), "host-sim": path.join(root, "demo/host-sim.tsx") },
+    outdir: path.join(root, "demo-dist"),
     platform: "browser",
     target: "es2022",
     jsx: "automatic",
@@ -174,9 +184,11 @@ if (watch) {
   console.log("watching src/ (dist/ is rebuilt on change)");
 } else {
   await Promise.all(configs.map((c) => esbuild.build(c)));
+  checkEntry(path.join(dist, "ui/index.js"));
   if (demo) {
     const out = path.join(root, "demo-dist");
     fs.copyFileSync(path.join(root, "demo/index.html"), path.join(out, "index.html"));
+    fs.copyFileSync(path.join(root, "demo/host-sim.html"), path.join(out, "host-sim.html"));
     fs.cpSync(path.join(dist, "ui"), path.join(out, "ui"), { recursive: true });
   }
 }

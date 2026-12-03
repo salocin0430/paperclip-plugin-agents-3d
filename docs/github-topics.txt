@@ -1,0 +1,17 @@
+paperclip
+paperclip-plugin
+paperclipai
+ai-agents
+multi-agent-systems
+agent-orchestration
+agent-monitoring
+observability
+dashboard
+3d-visualization
+threejs
+react-three-fiber
+webgl
+low-poly
+data-visualization
+kanban
+typescript

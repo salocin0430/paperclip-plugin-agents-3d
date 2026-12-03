@@ -1,0 +1,16 @@
+name: Feature request
+description: Suggest an idea for the 3D view
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to see or do?
+      description: The problem or the workflow first; a proposed solution is welcome too.
+    validations:
+      required: true
+  - type: textarea
+    id: capabilities
+    attributes:
+      label: Does it need new data or capabilities?
+      description: The plugin currently requests UI capabilities only. Note any Paperclip API it would need.
