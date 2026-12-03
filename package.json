@@ -1,0 +1,94 @@
+{
+  "name": "paperclip-plugin-agents-3d",
+  "version": "0.1.0",
+  "description": "Paperclip plugin: a live low-poly 3D world of your AI agent company. Agents work at desks, tickets travel as gifts, follow a ticket's journey and reply to agents without leaving the scene.",
+  "type": "module",
+  "license": "MIT",
+  "author": "paperclip-plugin-agents-3d contributors",
+  "homepage": "https://github.com/OWNER/paperclip-plugin-agents-3d#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OWNER/paperclip-plugin-agents-3d.git"
+  },
+  "bugs": {
+    "url": "https://github.com/OWNER/paperclip-plugin-agents-3d/issues"
+  },
+  "keywords": [
+    "paperclip",
+    "paperclip-plugin",
+    "paperclipai",
+    "plugin",
+    "ai-agents",
+    "agents",
+    "multi-agent",
+    "agent-orchestration",
+    "agent-monitoring",
+    "observability",
+    "dashboard",
+    "visualization",
+    "3d",
+    "threejs",
+    "react-three-fiber",
+    "webgl",
+    "low-poly",
+    "isometric",
+    "kanban",
+    "issue-tracker",
+    "ticket-journey",
+    "ui"
+  ],
+  "paperclipPlugin": {
+    "manifest": "./dist/manifest.js",
+    "worker": "./dist/worker.js",
+    "ui": "./dist/ui/"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "CREDITS.md"
+  ],
+  "scripts": {
+    "build": "node ./scripts/build.mjs",
+    "dev": "node ./scripts/build.mjs --watch",
+    "demo": "node ./scripts/build.mjs --demo && node ./scripts/serve-demo.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "size": "node ./scripts/size.mjs",
+    "prepublishOnly": "pnpm typecheck && pnpm test && pnpm build"
+  },
+  "devDependencies": {
+    "@paperclipai/plugin-sdk": "2026.1117.0",
+    "@paperclipai/shared": "2026.1117.0",
+    "@react-three/fiber": "9.8.2",
+    "@types/node": "^24.0.0",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@types/three": "0.187.0",
+    "esbuild": "0.28.2",
+    "postprocessing": "6.39.6",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "three": "0.187.0",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7",
+    "zustand": "5.1.0"
+  },
+  "peerDependencies": {
+    "react": ">=19 <19.4"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "packageManager": "pnpm@10.34.9",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}
