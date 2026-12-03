@@ -21,5 +21,5 @@ All notable changes to this project are documented here. The format follows
 - Demo data mode (`?a3d-demo=1`, `pnpm demo`) for screenshots and trying the plugin out.
 - UI-only capabilities; all data access through Paperclip's REST API with the viewer's session.
 
-[Unreleased]: https://github.com/OWNER/paperclip-plugin-agents-3d/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/OWNER/paperclip-plugin-agents-3d/releases/tag/v0.1.0
+[Unreleased]: https://github.com/salocin0430/paperclip-plugin-agents-3d/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/salocin0430/paperclip-plugin-agents-3d/releases/tag/v0.1.0

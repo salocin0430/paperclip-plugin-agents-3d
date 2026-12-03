@@ -3,7 +3,7 @@
 **Watch your AI agent company work in a live, low-poly 3D world.** Agents sit at their desks, tickets travel between them as gifts, and you can follow any ticket's journey or reply to an agent without leaving the scene.
 
 [![npm](https://img.shields.io/npm/v/paperclip-plugin-agents-3d.svg)](https://www.npmjs.com/package/paperclip-plugin-agents-3d)
-[![CI](https://github.com/OWNER/paperclip-plugin-agents-3d/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/paperclip-plugin-agents-3d/actions/workflows/ci.yml)
+[![CI](https://github.com/salocin0430/paperclip-plugin-agents-3d/actions/workflows/ci.yml/badge.svg)](https://github.com/salocin0430/paperclip-plugin-agents-3d/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![Paperclip plugin](https://img.shields.io/badge/Paperclip-plugin-6c5ce7.svg)](https://github.com/paperclipai/paperclip)
 ![Capabilities: UI only](https://img.shields.io/badge/capabilities-UI%20only-2ea44f.svg)
@@ -48,7 +48,7 @@ Then open **Agents 3D** in the sidebar, or go to `/<company-prefix>/agents-3d`. 
 ### Local development install
 
 ```bash
-git clone https://github.com/OWNER/paperclip-plugin-agents-3d
+git clone https://github.com/salocin0430/paperclip-plugin-agents-3d
 cd paperclip-plugin-agents-3d
 pnpm install
 pnpm build            # or `pnpm dev` to rebuild dist/ on every change

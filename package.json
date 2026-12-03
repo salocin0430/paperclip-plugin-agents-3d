@@ -4,14 +4,14 @@
   "description": "Paperclip plugin: a live low-poly 3D world of your AI agent company. Agents work at desks, tickets travel as gifts, follow a ticket's journey and reply to agents without leaving the scene.",
   "type": "module",
   "license": "MIT",
-  "author": "paperclip-plugin-agents-3d contributors",
-  "homepage": "https://github.com/OWNER/paperclip-plugin-agents-3d#readme",
+  "author": "salocin0430 (https://github.com/salocin0430)",
+  "homepage": "https://github.com/salocin0430/paperclip-plugin-agents-3d#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/OWNER/paperclip-plugin-agents-3d.git"
+    "url": "git+https://github.com/salocin0430/paperclip-plugin-agents-3d.git"
   },
   "bugs": {
-    "url": "https://github.com/OWNER/paperclip-plugin-agents-3d/issues"
+    "url": "https://github.com/salocin0430/paperclip-plugin-agents-3d/issues"
   },
   "keywords": [
     "paperclip",

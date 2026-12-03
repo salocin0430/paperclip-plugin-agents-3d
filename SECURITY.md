@@ -7,7 +7,7 @@ Security fixes go into the latest released minor version.
 ## Reporting a vulnerability
 
 Please **do not open a public issue**. Use GitHub's private vulnerability reporting
-("Security" tab → "Report a vulnerability") on https://github.com/OWNER/paperclip-plugin-agents-3d.
+("Security" tab → "Report a vulnerability") on https://github.com/salocin0430/paperclip-plugin-agents-3d.
 We aim to acknowledge reports within 3 working days and to ship a fix or mitigation within 30 days.
 
 ## Security model
