@@ -34,13 +34,50 @@ The services are **not** part of the npm package; clone the repository to run th
 
 ## Start them
 
+The whole setup is five steps: clone, fill `.env`, give the voice model access, start, publish with TLS.
+
+### 1. Clone and fill `.env`
+
 ```bash
 git clone https://github.com/salocin0430/paperclip-plugin-agents-3d
 cd paperclip-plugin-agents-3d/services
 cp .env.example .env
 $EDITOR .env            # see the table below
+```
+
+The values you must change: `ALLOWED_ORIGINS` and `ALLOWED_ORIGIN_REGEX` (your Paperclip origin),
+`WORKSPACES_DIR`, `WORKSPACE_MAP`, and `SERVICES_UID` / `SERVICES_GID` (`stat -c '%u:%g' <workspaces folder>`).
+
+### 2. Give the voice model access
+
+Pick one. Skip this step if you only want documents: start just those with
+`docker compose up -d --build files gateway` (the gateway then answers 502 for voice).
+
+**a) Claude subscription login (default, `VOICE_AUTH=login`).** The login lives in a folder on the host
+that only the voice container mounts. Create it and log in once with the Claude Code that ships in the image:
+
+```bash
+sudo mkdir -p /srv/claude-login                       # the CLAUDE_LOGIN_DIR in .env
+sudo chown 1000:1000 /srv/claude-login                # your SERVICES_UID:SERVICES_GID
+sudo chmod 700 /srv/claude-login
+docker compose build voice
+docker compose run --rm voice claude                  # type /login, open the link, paste the code, then /exit
+ls -la /srv/claude-login/.credentials.json            # must exist now
+```
+
+If Claude Code is already logged in for the same user on this host, copying its credentials file works too:
+`install -m 600 ~/.claude/.credentials.json /srv/claude-login/`. The folder holds a secret: keep it mode 700,
+out of backups you share, and never in the repository.
+
+**b) Anthropic API key.** In `.env` set `VOICE_AUTH=api_key` and `ANTHROPIC_API_KEY=...`, and point
+`CLAUDE_LOGIN_DIR` at an empty folder owned by the same uid. Keep `.env` mode 600 (`chmod 600 .env`).
+
+### 3. Start
+
+```bash
 docker compose up -d --build
-docker compose ps
+docker compose ps                                     # files, voice and gateway must be "running"
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8090/files/c/x/tree    # 401 = up, and refusing without a session
 ```
 
 | Variable | Meaning |
@@ -61,11 +98,39 @@ docker compose ps
 | `VOICE_LANGUAGE` | Language the assistant speaks (default `español colombiano`) |
 | `VOICE_TTS_VOICES` | JSON, key → Edge neural voice name; `VOICE_DEFAULT` picks the default key |
 
-Publish the gateway, for example with Caddy:
+### 4. Publish the gateway with TLS
+
+Same hostname as Paperclip, another port. WebSocket upgrades must pass (voice uses one).
+
+With Caddy:
 
 ```
 paperclip.example.com:9443 {
   reverse_proxy 127.0.0.1:8090
+}
+```
+
+With Tailscale (Paperclip already served on the tailnet name of this machine):
+
+```bash
+tailscale serve --bg --https=9443 http://127.0.0.1:8090
+tailscale serve status
+```
+
+The services origin is then `https://<machine>.<tailnet>.ts.net:9443`, and `ALLOWED_ORIGINS` is the origin
+you open Paperclip at (for example `https://<machine>.<tailnet>.ts.net` or the same name with its port).
+
+With nginx, inside a `server { listen 9443 ssl; server_name paperclip.example.com; ... }` block:
+
+```
+location / {
+  proxy_pass http://127.0.0.1:8090;
+  proxy_http_version 1.1;
+  proxy_set_header Host $host;
+  proxy_set_header Upgrade $http_upgrade;
+  proxy_set_header Connection "upgrade";
+  proxy_read_timeout 3600s;
+  client_max_body_size 60m;
 }
 ```
 
@@ -76,7 +141,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -H 'Origin: https://paperclip.example.c
 curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Origin: https://evil.example' https://paperclip.example.com:9443/files/c/x/move  # 403
 ```
 
-## Turn them on in the plugin
+## 5. Turn them on in the plugin
 
 The plugin has one setting, `servicesBaseUrl` (instance config, stored per company). In Paperclip open
 **Settings → Plugins → Agents 3D**, set *Companion services base URL* to the gateway origin, e.g.
@@ -89,6 +154,16 @@ Over the API (instance admin): `POST /api/plugins/<plugin id>/config` with
 
 Only an absolute `http(s)` URL without credentials, query or fragment is accepted; anything else counts
 as unset.
+
+## Update or remove
+
+```bash
+cd paperclip-plugin-agents-3d && git pull && cd services && docker compose up -d --build   # update
+docker compose down                                                                        # stop and remove
+```
+
+Removing the services deletes nothing in the workspaces folder. Clear `servicesBaseUrl` in the plugin
+settings to hide the features again.
 
 ## Security model
 
