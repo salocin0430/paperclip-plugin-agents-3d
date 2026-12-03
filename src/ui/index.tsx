@@ -26,18 +26,45 @@ function uiBaseUrl(): string {
   return `${window.location.origin}${resolvedBase ?? UI_BASE}`;
 }
 
+/** The host fetched this entry from /_plugins/<install id>/ui/index.js before evaluating it as a blob. */
+function baseFromLoadedEntry(): string | null {
+  try {
+    const entries = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const m = /\/_plugins\/([0-9a-f-]{36})\/ui\/index\.js/i.exec(entries[i]!.name);
+      if (m) return `/_plugins/${m[1]}/ui/`;
+    }
+  } catch {
+    /* no resource timing */
+  }
+  return null;
+}
+
+async function lookupBase(): Promise<string> {
+  try {
+    const r = await fetch("/api/plugins/ui-contributions", { credentials: "same-origin", headers: { accept: "application/json" } });
+    const list: unknown = r.ok ? await r.json() : null;
+    const mine = Array.isArray(list)
+      ? (list as { pluginId?: unknown; pluginKey?: unknown }[]).find((c) => c?.pluginKey === PLUGIN_ID)
+      : undefined;
+    if (typeof mine?.pluginId === "string") return `/_plugins/${encodeURIComponent(mine.pluginId)}/ui/`;
+  } catch {
+    /* fall through */
+  }
+  const fromEntry = baseFromLoadedEntry();
+  if (fromEntry) return fromEntry;
+  throw new Error("Could not find this plugin's install id");
+}
+
 function resolveBase(): Promise<string> {
-  basePromise ??= fetch("/api/plugins/ui-contributions", { credentials: "same-origin", headers: { accept: "application/json" } })
-    .then((r) => (r.ok ? r.json() : []))
-    .then((list: unknown) => {
-      const mine = Array.isArray(list) ? (list as { pluginId?: unknown; pluginKey?: unknown }[]).find((c) => c?.pluginKey === PLUGIN_ID) : undefined;
-      resolvedBase = typeof mine?.pluginId === "string" ? `/_plugins/${encodeURIComponent(mine.pluginId)}/ui/` : UI_BASE;
-      return resolvedBase;
-    })
-    .catch(() => {
+  if (resolvedBase) return Promise.resolve(resolvedBase);
+  basePromise ??= lookupBase().then(
+    (base) => (resolvedBase = base),
+    (err: unknown) => {
       basePromise = null;
-      return UI_BASE;
-    });
+      throw err;
+    },
+  );
   return basePromise;
 }
 
